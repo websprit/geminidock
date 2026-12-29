@@ -205,8 +205,16 @@ class McpServerTests(unittest.TestCase):
         env["TEST_STATE_DIR"] = str(self.state_dir)
         env["TEST_WORK_DIR"] = str(self.tmp)
 
+        # Keep the pipe open during the test. A stalled reader must fail with
+        # the server's thread stacks rather than block the whole CI job.
+        server = (
+            "import faulthandler, mcp_server; "
+            "faulthandler.dump_traceback_later(12, exit=True); "
+            "raise SystemExit(mcp_server.main())"
+        )
         proc = subprocess.Popen(
-            [sys.executable, str(mcp_script)],
+            [sys.executable, "-c", server],
+            cwd=mcp_script.parent,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -215,6 +223,13 @@ class McpServerTests(unittest.TestCase):
         )
         try:
             assert proc.stdin is not None and proc.stdout is not None
+
+            def read_response(phase):
+                line = proc.stdout.readline()
+                if not line:
+                    self.fail(f"MCP server closed stdout during {phase}:\n{proc.stderr.read()}")
+                return json.loads(line)
+
             proc.stdin.write(
                 json.dumps(
                     {
@@ -227,7 +242,7 @@ class McpServerTests(unittest.TestCase):
                 + "\n"
             )
             proc.stdin.flush()
-            init_resp = json.loads(proc.stdout.readline())
+            init_resp = read_response("initialize")
             self.assertEqual(init_resp["id"], 1)
 
             t0 = time.monotonic()
@@ -258,9 +273,9 @@ class McpServerTests(unittest.TestCase):
             )
             proc.stdin.flush()
 
-            first_msg = json.loads(proc.stdout.readline())
+            first_msg = read_response("concurrent status")
             t_first = time.monotonic() - t0
-            second_msg = json.loads(proc.stdout.readline())
+            second_msg = read_response("dispatch")
             t_second = time.monotonic() - t0
 
             # status (id=3) 必须抢在 1.5s 的 dispatch (id=2) 完成前返回
