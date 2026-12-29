@@ -24,6 +24,8 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args and args[0] == "status":
+    if os.environ.get("TEST_STATUS_EOF") and sys.stdin.read(1) != "":
+        sys.exit("status must not consume the MCP input stream")
     print("mock status ok")
     sys.exit(0)
 
@@ -204,6 +206,7 @@ class McpServerTests(unittest.TestCase):
         env["GEMINI_APP_RUN_STATE_DIR"] = str(self.state_dir)
         env["TEST_STATE_DIR"] = str(self.state_dir)
         env["TEST_WORK_DIR"] = str(self.tmp)
+        env["TEST_STATUS_EOF"] = "1"
 
         # Keep the pipe open during the test. A stalled reader must fail with
         # the server's thread stacks rather than block the whole CI job.
@@ -273,13 +276,14 @@ class McpServerTests(unittest.TestCase):
             )
             proc.stdin.flush()
 
-            first_msg = read_response("concurrent status")
+            first_msg = read_response("first concurrent response")
             t_first = time.monotonic() - t0
-            second_msg = read_response("dispatch")
+            second_msg = read_response("second concurrent response")
             t_second = time.monotonic() - t0
 
             # status (id=3) 必须抢在 1.5s 的 dispatch (id=2) 完成前返回
             self.assertEqual(first_msg["id"], 3, (first_msg, second_msg))
+            self.assertEqual(first_msg["result"]["content"][0]["text"], "mock status ok")
             self.assertLess(t_first, 0.8, f"status took too long: {t_first:.2f}s")
             self.assertEqual(second_msg["id"], 2)
             self.assertGreaterEqual(t_second, 1.3)

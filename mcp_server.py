@@ -463,7 +463,17 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
     cmd = [*_cli_command(), "status"]
     if show_all:
         cmd.append("--all")
-    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", env=_subprocess_env(), check=False)
+    # Only the server may read the MCP pipe. Inheriting a pipe with a pending
+    # read can block the status process on Windows until the client disconnects.
+    proc = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env=_subprocess_env(),
+        check=False,
+    )
     text = (proc.stdout or proc.stderr or "").strip()
     return {
         "isError": proc.returncode != 0,
