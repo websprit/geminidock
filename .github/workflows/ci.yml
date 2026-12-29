@@ -2,7 +2,7 @@ name: GeminiDock CI
 
 on:
   push:
-    branches: [main, master, "codex/**"]
+    branches: [main, master, windows-linux-support]
   pull_request:
 
 permissions:
@@ -13,12 +13,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        python: ["3.9", "3.14"]
+        include:
+          - {os: windows-latest, python: "3.9"}
+          - {os: windows-latest, python: "3.14"}
+          # Python 3.9 is available for Ubuntu 24.04, but not 26.04.
+          - {os: ubuntu-24.04, python: "3.9"}
+          - {os: ubuntu-latest, python: "3.14"}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Run offline CLI and MCP tests
@@ -45,7 +49,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check shell script syntax and Bash 3.2 UTF-8 safety
         run: |
