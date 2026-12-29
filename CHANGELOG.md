@@ -2,6 +2,12 @@
 
 本项目所有重要变更均记录于此。
 
+## [未发布] Windows 和 Linux 支持
+
+- 通过 Antigravity CLI（`agy`）提供任务派发、状态查询、同一项目内的会话追问和模型选择。macOS 脚本安装仍默认调用 Gemini.app。
+- 新增 Python 3.9+ 通用安装包和 Linux 安装脚本支持。[安装指南](./docs/portable.md) 包含权限、Codex 配置和使用示例。
+- 新增跨平台集成测试与 Windows、Linux CI 配置，覆盖后台任务、中文路径、超时和并发追问。
+
 ## [1.4.0] - 2026-12-16
 
 ### 新增

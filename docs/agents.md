@@ -2,6 +2,8 @@
 
 [← 返回中文 README](../README.md) | [English README](../README.en.md)
 
+> Windows 和 Linux 使用 Antigravity CLI。请先看 [跨平台安装与使用](./portable.md)，下文的 Gemini.app 窗口、辅助功能和会话池操作仅适用于 macOS 原生版。
+
 项目内置了一键幂等接入脚本 [scripts/setup-agent.sh](../scripts/setup-agent.sh)，可自动完成 **零依赖 stdio MCP Server**（`dispatch` / `followup` / `status`）、**`gemini-app` Skill** 与 **规则片段** 的配置。
 
 ---

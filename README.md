@@ -10,9 +10,7 @@
 
 # GeminiDock
 
-**把 macOS 原生 Gemini.app（任务模式）封装成纯后台、零弹窗的 CLI 与标准 MCP 子代理工具。**
-
-_零反代 · 零弹窗 · 原生 Swift `AXUIElement` · 并发非阻塞 stdio MCP · 可选 Colab GPU 算力扩展_
+**在 Windows、Linux 和 macOS 上，通过命令行或 MCP 调用 Gemini 执行项目任务。**
 
 <p>
   <strong>简体中文</strong> ·
@@ -26,13 +24,13 @@ _零反代 · 零弹窗 · 原生 Swift `AXUIElement` · 并发非阻塞 stdio M
 
 <p>
   <a href="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml">
-    <img src="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml/badge.svg" alt="macOS CI" />
+    <img src="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml/badge.svg" alt="GeminiDock CI" />
   </a>
   <a href="./CHANGELOG.md">
     <img src="https://img.shields.io/badge/Version-v1.4.0-1a1a17?style=flat-square" alt="Version v1.4.0" />
   </a>
   <a href="./docs/setup.md">
-    <img src="https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20Silicon-4e4d49?style=flat-square" alt="macOS 15+ Apple Silicon" />
+    <img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-4e4d49?style=flat-square" alt="Windows, Linux and macOS" />
   </a>
   <a href="./docs/setup.md">
     <img src="https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20Zero%20Deps-4e4d49?style=flat-square" alt="Python 3.9+ Zero Deps" />
@@ -49,14 +47,23 @@ _零反代 · 零弹窗 · 原生 Swift `AXUIElement` · 并发非阻塞 stdio M
 
 ---
 
-**GeminiDock** 是 MIT 开源的本地子代理桥接工具。它不抓包、不反代、不提取 Cookie/Token，仅通过 macOS 官方辅助功能 API（`AXUIElement`）与预建的**复用会话池**，把独立编码、写测试、文档与仓内调研任务后台投递给本机已登录的 `/Applications/Gemini.app`，自动回收 `<项目>/.gemini-task/<id>/result.md` 并支持在同一对话内追问——全程不抢前台、不盖窗口、不动鼠标键盘与剪贴板。
+**GeminiDock** 可以让 Codex 等 MCP 宿主把任务交给本机的 Gemini，查询进度，再在同一会话追问。两个后端都把结果保存到 `<项目>/.gemini-task/<task_id>/result.md`。
 
-> [!IMPORTANT]
-> **平台限制**：核心功能强依赖 Google 官方 macOS 客户端 `/Applications/Gemini.app`，因此**仅支持 Apple Silicon（M1–M4+ `arm64`）与 macOS 15 (Sequoia)+**，不支持 Intel x86 Mac，暂不支持 Windows（Windows 用户可参考基于 Gemini 网页端的方案，如 [GemLatch](https://github.com/DicSeek/gemlatch)）。可选的 [Colab GPU 扩展](./docs/colab-mcp.md) 不依赖 `Gemini.app`，可在 Intel Mac / Linux 单独使用。
+| 平台 | 执行方式 | 在当前源码目录安装 |
+| --- | --- | --- |
+| Windows | Google Antigravity CLI（`agy.exe`） | `py -3 -m pip install .` |
+| Linux | Google Antigravity CLI（`agy`） | `bash install.sh --add-path` |
+| macOS 15+ / Apple Silicon | Gemini.app 任务模式和 Swift 辅助功能 | `bash install.sh --add-path` |
+
+### Windows 和 Linux 快速上手
+
+先安装 Python 3.9+ 和 [Google Antigravity CLI](https://antigravity.google/download/)，执行 `agy` 登录。安装上表中的程序后，运行 `geminidock check` 检查本机依赖，再用 `geminidock models` 查看账号可用的模型。通过 [agy 非交互模式](https://antigravity.google/docs/cli/headless/) 执行任务，无需 Mac、桌面辅助功能或预建会话。
+
+**[Windows 和 Linux 安装、Codex 接入及示例](./docs/portable.md)**。MCP 提供 `dispatch`、`followup` 和 `status`，调用时可以指定模型。接入后在对话中提出任务，ChatGPT 模型列表保持原样。
 
 ---
 
-## 核心特性
+## macOS 原生版核心特性
 
 - **真后台、零弹窗复用池** — 原生 Swift 助手（`ax_helper.swift`）配合预建会话池（`conv_pool.json`）在后台完成侧边栏切换与发送，彻底移除 `AXRaise` / `activate` 与 `ConnectedFolderNSMenu` 弹窗；支持 `--model` / `GEMINI_APP_DEFAULT_MODEL` / MCP `model` 通过菜单栏「下一个模型」零弹窗后台切模型。
 - **并发非阻塞 MCP 服务** — 零第三方依赖的 stdio MCP（`mcp_server.py`）支持 `background=true`、防 3 分钟客户端硬超时的 `wait_seconds`（超时不杀进程平滑返回 `running`）、`timeout_min` 显式分钟别名与 `status(task_id=...)` 按 ID 回收；工作线程并发响应，长任务等待期间同一连接的 `status` 与 `ping` 立即返回。
@@ -67,15 +74,14 @@ _零反代 · 零弹窗 · 原生 Swift `AXUIElement` · 并发非阻塞 stdio M
 
 ---
 
-## 快速上手
+## macOS 原生版快速上手
 
 ### 1. 安装核心程序
 
 需要 **Apple Silicon Mac + macOS 15+**、已登录且开通**任务（Task）模式**的 `/Applications/Gemini.app`，建议安装 Xcode CLI Tools（`xcode-select --install`）以本机编译免 Gatekeeper 拦截。
 
 ```bash
-git clone https://github.com/hejingzhouai/geminidock.git
-cd geminidock
+# 在解压或克隆得到的 GeminiDock 源码目录中执行
 bash install.sh --add-path
 ```
 
@@ -121,7 +127,7 @@ bash scripts/doctor.sh
 
 ---
 
-## 宿主 Agent 支持矩阵
+## macOS 原生版宿主 Agent 支持矩阵
 
 | 宿主 Agent | 配置文件 | Skill 路径 | 辅助功能授权目标 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -154,7 +160,7 @@ geminidock --dir ~/projects/my-app --brief examples/brief-template.md --model Ne
 # 在同一对话里追问
 geminidock --dir ~/projects/my-app --conv-id <conv_id> --brief /tmp/followup.md
 
-# 状态观测、复用池与环境检查
+# 状态观测与环境检查（pool-status 仅适用于 macOS 原生版）
 geminidock status --all
 geminidock pool-status
 geminidock resolve-mount --dir ~/projects/my-app
@@ -163,7 +169,7 @@ geminidock check
 
 ---
 
-## 工作原理、风控边界与推荐分工
+## macOS 原生版的工作原理、风控边界与推荐分工
 
 - **零反代、零抓包、零注入** — 不劫持网络流量、不转发第三方 API 请求、不绕过官方限流；任务全程由本机 `/Applications/Gemini.app` 读写已授权目录并写入 `result.md`。
 - **合规与安全边界** — 仅用于已开通任务模式的个人账号正常额度，请勿多开账号刷量；纯本地运行无遥测，仅在自动化租用会话中点击标准工具确认卡（`要运行吗` / `Do you want to run`），绝不绕过 macOS TCC 或 Security-Scoped Bookmark。
@@ -192,11 +198,12 @@ geminidock check
 ```text
 geminidock/
 ├── gemini-app-run              # 主调度 CLI（公平锁、复用池、防串话、草稿保护、自愈重启）
+├── agy_runner.py               # Windows 和 Linux 的 Antigravity CLI 后端
 ├── ax_helper.swift             # 原生 Swift AXUIElement 助手（零弹窗派发、切模型、多账号解析）
 ├── mcp_server.py               # 并发非阻塞 stdio MCP 服务（dispatch / followup / status，零依赖）
 ├── colab_mcp_bridge.py         # 双模式 Colab MCP 桥接层（无头 google-colab-cli + 浏览器 colab-mcp）
 ├── run_status.py               # 任务状态汇总与终端渲染模块
-├── install.sh                  # 本机编译安装脚本（arm64 / macOS 15+ 校验）
+├── install.sh                  # Linux 安装脚本，macOS 额外编译 Swift 助手
 ├── setup-colab.sh              # 可选 Google Colab GPU 扩展一键安装与宿主接入
 ├── setup-mcp.sh                # 可选 desktop-commander 回环网关部署与 Schema 清洗
 ├── uninstall.sh                # 完整卸载脚本（支持 --dry-run / --all）
@@ -208,19 +215,23 @@ geminidock/
 │   └── colab-gpu/SKILL.md      # Colab GPU 算力卸载规范与合规红线
 ├── docs/                       # 安装手册、宿主接入、Colab 指南、联网网关、技术参考与 SVG 图标
 ├── examples/                   # 任务书模板与各宿主 MCP 配置样例
-└── test_*.py                   # 104 项零外部依赖单元测试（兼容系统自带 Python 3.9+）
+└── test_*.py                   # CLI、MCP 和跨平台测试（兼容系统自带 Python 3.9+）
 ```
 
 ---
 
 ## 本地开发与验证
 
+Windows 和 Linux 可用 `python -m unittest -v test_portable test_mcp_server` 运行离线测试。测试使用模拟的 agy 响应，不需要登录。使用 `python -m pip wheel --no-deps . -w dist` 可以构建通用安装包。
+
+以下命令用于 macOS 原生版。
+
 ```bash
 # 1. 编译原生 Swift 助手（零警告）
 swiftc -O -framework Cocoa -framework ApplicationServices ax_helper.swift -o gemini-ax-helper
 
-# 2. 在系统自带 Python 3.9+ 运行全量 104 项单元测试
-/usr/bin/python3 -m unittest test_colab_mcp_bridge.py test_mcp_server.py test_gemini_app_run.py
+# 2. 在系统自带 Python 3.9+ 运行单元测试
+/usr/bin/python3 -m unittest test_colab_mcp_bridge.py test_mcp_server.py test_gemini_app_run.py test_portable.py
 
 # 3. 检查 Shell 语法与安装脚本 dry-run
 for s in install.sh setup-mcp.sh setup-colab.sh uninstall.sh scripts/setup-agent.sh scripts/doctor.sh; do bash -n "$s"; done
@@ -232,7 +243,7 @@ bash install.sh && bash scripts/doctor.sh
 
 ---
 
-## 常见问题与故障排查
+## macOS 原生版常见问题与故障排查
 
 - **合盖或休眠中断长任务**：在 Gemini.app **设置 → 任务** 开启「让此 Mac 保持唤醒状态以运行任务」；长批处理可在接电散热良好时另开终端跑 `caffeinate -dimsu`。
 - **多账号登录需要切号吗**：不需要，自动读取 `account_config` 当前激活账号并严格隔离目录；也可用 `GEMINI_APP_RUN_USER_ALIAS=user2` 显式指定。
@@ -241,7 +252,7 @@ bash install.sh && bash scripts/doctor.sh
 
 | 现象 / 退出码 | 根因 | 处理方式 |
 | :--- | :--- | :--- |
-| **非 Apple Silicon / macOS < 15** | 官方 `/Applications/Gemini.app` 仅支持 M 系列芯片与 macOS 15+ | Intel / Windows 无法跑核心模块；Windows 可看 [GemLatch](https://github.com/DicSeek/gemlatch)，Colab 扩展可单独使用 |
+| **非 Apple Silicon / macOS < 15** | 官方 `/Applications/Gemini.app` 仅支持 M 系列芯片与 macOS 15+ | 参阅 [agy 后端说明](./docs/portable.md) |
 | **退出码 `10`** | 宿主或 `gemini-ax-helper` 缺少辅助功能授权，或升级后签名失效 | 跑 `bash scripts/doctor.sh` 确认宿主名，在「辅助功能」里先 **`-` 删除再 `+` 重加** |
 | **Gatekeeper 拦截弹窗** | 预编译副本带 `com.apple.quarantine` 隔离标记 | 装 `xcode-select --install` 后重跑 `bash install.sh` 本机编译消除 |
 | **退出码 `13`** | 目录未连接、槽位全忙达到重试上限、或手动关闭了 Gemini.app | 在 Gemini 设置添加父目录并跑 `geminidock prepare-pool --dir <父目录> --count 2` |
@@ -264,7 +275,7 @@ bash install.sh && bash scripts/doctor.sh
 
 ## 参与贡献
 
-欢迎提交 Issue 与 Pull Request。提交前请确保本地通过原生 Swift 零警告编译、Shell 语法与 Bash 3.2 UTF-8 安全检查，以及系统自带 `/usr/bin/python3`（3.9+）下的全量单元测试（详见 [CI 工作流](https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml)）。
+欢迎提交 Issue 与 Pull Request。提交前请运行对应平台的测试，详见 [CI 工作流](./.github/workflows/ci.yml)。
 
 ---
 

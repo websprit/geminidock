@@ -18,6 +18,14 @@ gemini-app-run: 把本机 /Applications/Gemini.app 任务模式当作纯后台 C
 
 from __future__ import annotations
 
+from dock_runtime import use_agy
+
+# Route before importing the macOS implementation (fcntl, AX, app state).
+if __name__ == "__main__" and use_agy():
+    from agy_runner import main as agy_main
+
+    raise SystemExit(agy_main())
+
 import argparse
 import contextlib
 import datetime

@@ -12,7 +12,7 @@ usage() {
 用法 / Usage: bash install.sh [OPTIONS]
 
 将 GeminiDock 安装到 ~/.local/share/geminidock，并创建 ~/.local/bin/geminidock 与 ~/.local/bin/gemini-app-run 软链。
-运行前提：Apple Silicon Mac (arm64) + macOS 15 (Sequoia)+ + /Applications/Gemini.app，兼容系统自带 Python 3.9+。
+运行前提：Python 3.9+。macOS 15+ / Apple Silicon 使用 Gemini.app，Linux 使用 Antigravity CLI (agy)。
 
 选项 / Options:
   --dry-run        仅演练并打印将执行的操作，不写入磁盘、不触碰 Gemini.app
@@ -59,11 +59,11 @@ ARCH_NAME="$(uname -m)"
 MACOS_VER="$(sw_vers -productVersion 2>/dev/null || echo 'unknown')"
 MACOS_MAJOR="${MACOS_VER%%.*}"
 
-if [[ "$OS_NAME" != "Darwin" ]]; then
-  echo "错误：本工具仅支持 macOS（当前: ${OS_NAME}）" >&2
+if [[ "$OS_NAME" != "Darwin" && "$OS_NAME" != "Linux" ]]; then
+  echo "此脚本适用于 Linux 和 macOS。Windows 请用 py -3 -m pip install .（见 docs/portable.md）。" >&2
   exit 1
 fi
-if [[ "$ARCH_NAME" != "arm64" ]]; then
+if [[ "$OS_NAME" == "Darwin" && "$ARCH_NAME" != "arm64" ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] 警告：检测到非 Apple Silicon 架构 (${ARCH_NAME})。官方 /Applications/Gemini.app 仅支持 Apple Silicon (M 系列芯片)，不支持 Intel Mac。"
   else
@@ -72,7 +72,7 @@ if [[ "$ARCH_NAME" != "arm64" ]]; then
     exit 1
   fi
 fi
-if [[ "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 15 ]]; then
+if [[ "$OS_NAME" == "Darwin" && "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 15 ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] 警告：当前 macOS ${MACOS_VER} 低于 15.0，官方 /Applications/Gemini.app 最低要求 macOS 15 (Sequoia)。"
   else
@@ -80,11 +80,11 @@ if [[ "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 15 ]]; then
     exit 1
   fi
 fi
-echo "✓ 检测到 macOS ${MACOS_VER} (${ARCH_NAME})"
+echo "✓ 检测到 ${OS_NAME} (${ARCH_NAME})"
 
 resolve_python3() {
   for p in "/opt/homebrew/bin/python3" "/usr/local/bin/python3" "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
-    if [[ -n "$p" && -x "$p" ]] && "${p}" --version >/dev/null 2>&1; then
+    if [[ -n "$p" && -x "$p" ]] && "${p}" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
       echo "$p"
       return 0
     fi
@@ -94,13 +94,15 @@ resolve_python3() {
 
 PYTHON_BIN="$(resolve_python3 || true)"
 if [[ -z "$PYTHON_BIN" ]]; then
-  echo "错误：未检测到可运行的 python3。请安装 Xcode Command Line Tools（xcode-select --install）或 Homebrew Python。" >&2
+  echo "错误：需要 Python 3.9 或更高版本。" >&2
   exit 1
 fi
 PY_VER="$("$PYTHON_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")' 2>/dev/null || echo 'unknown')"
 echo "✓ 检测到 Python ${PY_VER} (${PYTHON_BIN})"
 
-if [[ ! -d "/Applications/Gemini.app" ]]; then
+if [[ "$OS_NAME" == "Linux" ]]; then
+  echo "使用 Antigravity CLI (agy) 执行任务。"
+elif [[ ! -d "/Applications/Gemini.app" ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] 提示：未检测到 /Applications/Gemini.app（正式使用前请安装 Gemini 桌面版）。"
   else
@@ -115,6 +117,8 @@ fi
 # 2. 复制核心文件与脚本到 $INSTALL_DIR
 FILES_TO_COPY=(
   "gemini-app-run"
+  "dock_runtime.py"
+  "agy_runner.py"
   "ax_helper.swift"
   "run_status.py"
   "mcp_server.py"
@@ -186,7 +190,9 @@ if command -v swiftc >/dev/null 2>&1; then
   HAS_SWIFTC=1
 fi
 
-if [[ "$HAS_SWIFTC" -eq 1 && "$NO_COMPILE" -eq 0 ]]; then
+if [[ "$OS_NAME" == "Linux" ]]; then
+  echo "Linux 使用 Python 入口，无需 Swift。"
+elif [[ "$HAS_SWIFTC" -eq 1 && "$NO_COMPILE" -eq 0 ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] 检测到 swiftc，将从 ax_helper.swift 为 ${ARCH_NAME} 干净编译 $INSTALL_DIR/gemini-ax-helper（无隔离标记）"
   else
@@ -271,6 +277,15 @@ else
 fi
 
 # 5. 引导下一步配置
+if [[ "$OS_NAME" == "Linux" ]]; then
+  echo "安装与模型说明：$INSTALL_DIR/docs/portable.md"
+  echo "使用前请运行 agy 登录，之后运行 geminidock models 查看可用模型。"
+  echo "可选接入 Codex：bash \"$INSTALL_DIR/scripts/setup-agent.sh\" --agent codex --no-agents-md"
+  if [[ "$DRY_RUN" -eq 0 && "$SKIP_CHECK" -eq 0 ]]; then
+    "$BIN_LINK" check || echo "请完成 agy 安装后重新运行 geminidock check。" >&2
+  fi
+  exit 0
+fi
 echo ""
 echo "=== 下一步配置（首次使用必看） ==="
 echo "1. 一键接入宿主 Agent（Antigravity / Codex / Claude Code / Cursor）："

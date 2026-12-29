@@ -42,6 +42,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$(uname -s)" == "Linux" ]]; then
+  # The optional snippet describes Gemini.app and macOS Accessibility only.
+  NO_AGENTS_MD=1
+fi
+
 if [[ -z "$AGENT" ]]; then
   usage >&2
   exit 2
@@ -281,4 +286,8 @@ esac
 
 echo ""
 echo "=== 接入完成 ==="
-echo "提示：请重启对应宿主应用以加载新的 MCP 工具，并确保该宿主应用已勾选在「系统设置 → 隐私与安全性 → 辅助功能」中。"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  echo "请运行 agy 登录，并重启宿主应用以加载 MCP 工具。"
+else
+  echo "提示：请重启对应宿主应用以加载新的 MCP 工具，并确保该宿主应用已勾选在「系统设置 → 隐私与安全性 → 辅助功能」中。"
+fi

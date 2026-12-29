@@ -2,6 +2,8 @@
 
 [← 返回中文 README](../README.md) | [English README](../README.en.md)
 
+> Windows 和 Linux 使用 Antigravity CLI。请先看 [跨平台安装与使用](./portable.md)，下文的 Gemini.app 窗口、辅助功能和会话池操作仅适用于 macOS 原生版。
+
 本文覆盖 macOS 上的常见环境差异与排坑点：Apple Silicon（`arm64`）与 macOS 15+ 系统要求、系统自带 Python 3.9 与 Homebrew Python、Gatekeeper 下载隔离、各宿主应用的辅助功能（TCC）授权、已连接文件夹、防休眠与干净卸载。
 
 ---

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import math
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -14,13 +14,12 @@ import time
 import uuid
 from pathlib import Path
 
+from dock_runtime import configure_stdio, new_task_id, pid_alive, state_dir, use_agy
+
 SCRIPT_DIR = Path(__file__).resolve().parent
-_DEFAULT_BIN = SCRIPT_DIR / "gemini-app-run"
-CLI_BIN = Path(
-    os.environ.get("GEMINI_APP_RUN_BIN")
-    or (str(_DEFAULT_BIN) if _DEFAULT_BIN.exists() else (shutil.which("gemini-app-run") or str(_DEFAULT_BIN)))
-)
-STATE_DIR = Path(os.environ.get("GEMINI_APP_RUN_STATE_DIR", "/tmp/gemini-app-run-state"))
+_DEFAULT_BIN = SCRIPT_DIR / ("agy_runner.py" if use_agy() else "gemini-app-run")
+CLI_BIN = Path(os.environ.get("GEMINI_APP_RUN_BIN") or _DEFAULT_BIN)
+STATE_DIR = state_dir()
 
 _STANDARD_PATHS = [
     "/opt/homebrew/bin",
@@ -51,28 +50,36 @@ def _next_stamp() -> str:
     return f"{int(time.time())}-{os.getpid()}-{seq}-{uuid.uuid4().hex[:8]}"
 
 
-def _reap_detached_proc(proc: subprocess.Popen, out_path: Path | None = None) -> None:
+def _reap_detached_proc(proc: subprocess.Popen, *temporary_files: Path) -> None:
     """Wait on detached background child in a daemon thread so no zombie (<defunct>) accumulates."""
     try:
         proc.wait()
-    except Exception:
-        pass
     finally:
-        if out_path is not None:
+        for path in temporary_files:
             try:
-                out_path.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
 
 
 def _subprocess_env() -> dict[str, str]:
     env = os.environ.copy()
-    cur = [p for p in env.get("PATH", "").split(":") if p]
-    for p in _STANDARD_PATHS:
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["GEMINI_APP_RUN_STATE_DIR"] = str(STATE_DIR)
+    cur = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    for p in ([str(Path.home() / ".local" / "bin")] if os.name == "nt" else _STANDARD_PATHS):
         if p not in cur:
             cur.append(p)
-    env["PATH"] = ":".join(cur)
+    env["PATH"] = os.pathsep.join(cur)
     return env
+
+
+def _cli_command() -> list[str]:
+    # Windows does not interpret POSIX shebangs. Use the interpreter running
+    # this server, including when its path contains spaces.
+    if CLI_BIN == _DEFAULT_BIN or CLI_BIN.suffix.lower() == ".py":
+        return [sys.executable, str(CLI_BIN)]
+    return [str(CLI_BIN)]
 
 
 SERVER_INFO = {"name": "gemini-app", "version": "1.2.0"}
@@ -82,7 +89,7 @@ TOOLS = [
     {
         "name": "dispatch",
         "description": (
-            "向本机 Gemini App 任务模式派发新任务。默认最多等待 145 秒，超时未完成则保留后台进程并优雅返回"
+            "向本机 GeminiDock 派发新任务。默认最多等待 145 秒，超时未完成则保留后台进程并优雅返回"
             " running 状态与 task_id/conv_id（不触发客户端 3 分钟报错）；传 background=true 可在 2.5 秒健康检查后立即后台返回。"
             "等待期间同一连接的 status 查询不会被阻塞。"
         ),
@@ -117,7 +124,7 @@ TOOLS = [
     {
         "name": "followup",
         "description": (
-            "在已有 Gemini App 对话（conv_id）中继续追问。默认最多等待 145 秒，超时不杀进程转为返回 running；"
+            "在已有 GeminiDock 对话（conv_id）中继续追问。默认最多等待 145 秒，超时不杀进程转为返回 running；"
             "传 background=true 可异步后台执行。"
         ),
         "inputSchema": {
@@ -162,6 +169,14 @@ TOOLS = [
     },
 ]
 
+if use_agy():
+    for tool in TOOLS[:2]:
+        tool["description"] += " 使用本机 Antigravity CLI (agy)，工作目录为 dir。"
+        tool["inputSchema"]["properties"]["model"]["description"] = (
+            "可选：agy models 中的模型 ID，例如 gemini-4-neon-medium。省略时使用 "
+            "GEMINI_APP_DEFAULT_MODEL 或 agy 当前设置。"
+        )
+
 
 def _cleanup_old_files(folder: Path, max_age_sec: float = BRIEF_TTL_SECONDS) -> None:
     if not folder.is_dir():
@@ -179,7 +194,7 @@ def _read_json_safe(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except (OSError, ValueError):
         return {}
 
 
@@ -214,20 +229,6 @@ def _read_text_safe(path_str: str) -> str:
     return ""
 
 
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-
-
 def _resolve_timeout_minutes(args: dict) -> float:
     raw = args.get("timeout_min")
     if raw is None or (isinstance(raw, str) and not raw.strip()):
@@ -235,7 +236,7 @@ def _resolve_timeout_minutes(args: dict) -> float:
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return 15.0
     val = float(raw)
-    if val <= 0:
+    if not math.isfinite(val) or val <= 0:
         raise ValueError("timeout/timeout_min 必须大于 0")
     return val
 
@@ -244,7 +245,10 @@ def _resolve_wait_seconds(args: dict) -> float:
     raw = args.get("wait_seconds")
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return DEFAULT_WAIT_SECONDS
-    return float(raw)
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError("wait_seconds 必须是有限数字")
+    return value
 
 
 def _require_str_arg(args: dict, key: str) -> str:
@@ -279,8 +283,9 @@ def _run_dispatch(
 ) -> dict:
     briefs_dir = STATE_DIR / "mcp-briefs"
     logs_dir = STATE_DIR / "mcp-logs"
-    briefs_dir.mkdir(parents=True, exist_ok=True)
-    logs_dir.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    briefs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    logs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     _cleanup_old_files(briefs_dir)
     _cleanup_old_files(logs_dir)
 
@@ -290,27 +295,29 @@ def _run_dispatch(
     out_path = logs_dir / f"out-{stamp}.log"
     log_path = logs_dir / f"run-{stamp}.log"
 
-    cmd = [str(CLI_BIN), "--dir", project_dir, "--brief", str(brief_path), "--timeout", str(timeout)]
+    cmd = [*_cli_command(), "--dir", project_dir, "--brief", str(brief_path), "--timeout", str(timeout)]
     if conv_id:
         cmd.extend(["--conv-id", conv_id])
     if (model or "").strip():
         cmd.extend(["--model", model.strip()])
 
-    out_file = out_path.open("w", encoding="utf-8")
-    log_file = log_path.open("w", encoding="utf-8")
-    try:
+    # A Windows venv launcher can own a PID different from the Python worker.
+    # Allocate the portable task ID here, before the async handoff.
+    env = _subprocess_env()
+    task_id = new_task_id() if use_agy() and CLI_BIN == _DEFAULT_BIN else ""
+    if task_id:
+        env["_GEMINIDOCK_TASK_ID"] = task_id
+    with out_path.open("w", encoding="utf-8") as out_file, log_path.open("w", encoding="utf-8") as log_file:
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
             stdout=out_file,
             stderr=log_file,
             text=True,
-            env=_subprocess_env(),
-            start_new_session=True,
+            env=env,
+            start_new_session=os.name != "nt",
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
-    finally:
-        out_file.close()
-        log_file.close()
 
     effective_wait = BACKGROUND_PROBE_SECONDS if background else min(max(0.1, float(wait_seconds)), MAX_SYNC_WAIT_SECONDS)
     deadline = time.monotonic() + effective_wait
@@ -324,8 +331,13 @@ def _run_dispatch(
             break
         time.sleep(min(0.25, remaining))
 
-    task_meta = _find_task_by_pid(proc.pid)
+    def metadata():
+        if task_id:
+            return _read_json_safe(STATE_DIR / "tasks" / f"{task_id}.json")
+        return _find_task_by_pid(proc.pid)
+
     if rc is None:
+        task_meta = metadata()
         # 仍在后台运行：短暂探测一次已落盘的 task_id/conv_id，若探测期间已退出则直接转入完成/报错分支
         if not task_meta:
             probe_end = time.monotonic() + 0.5
@@ -333,7 +345,7 @@ def _run_dispatch(
                 rc = proc.poll()
                 if rc is not None:
                     break
-                task_meta = _find_task_by_pid(proc.pid)
+                task_meta = metadata()
                 if task_meta:
                     break
                 time.sleep(0.05)
@@ -341,16 +353,19 @@ def _run_dispatch(
             rc = proc.poll()
 
     if rc is None:
-        threading.Thread(target=_reap_detached_proc, args=(proc, out_path), daemon=True).start()
+        threading.Thread(target=_reap_detached_proc, args=(proc, out_path, brief_path), daemon=True).start()
         reason = (
             "任务已转入后台执行，请勿重派；稍后调用 status(task_id=...) 或读取 result_path 验收。"
             if background
             else f"已等待 {effective_wait:.0f}s 任务仍在后台运行（已避免触发 3 分钟 MCP 超时），请勿重派；稍后调用 status(task_id=...) 查看进度。"
         )
-        payload = _build_running_payload(proc.pid, task_meta, conv_id, log_path, reason)
+        payload = _build_running_payload(task_meta.get("pid", proc.pid), task_meta, conv_id, log_path, reason)
+        if task_id:
+            payload["task_id"] = task_id
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
 
     # 进程已结束：清理临时 brief 与 stdout 暂存并读取结果
+    task_meta = metadata()
     stdout_text = _read_text_safe(str(out_path)).strip()
     stderr_text = _read_text_safe(str(log_path)).strip()
     try:
@@ -388,7 +403,7 @@ def _run_dispatch(
 
 def _find_task_by_id(tid: str) -> dict:
     tasks_dir = STATE_DIR / "tasks"
-    if not tasks_dir.is_dir() or not tid:
+    if not tasks_dir.is_dir() or not tid or not all(c.isalnum() or c in "._-" for c in tid):
         return {}
     exact = tasks_dir / f"{tid}.json"
     if exact.is_file():
@@ -417,7 +432,7 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
             pid_int = int(pid_raw) if pid_raw is not None else 0
         except (TypeError, ValueError):
             pid_int = 0
-        if status_val in ("queued", "dispatching", "running") and pid_int > 0 and not _pid_alive(pid_int):
+        if status_val in ("queued", "dispatching", "running") and pid_int > 0 and not pid_alive(pid_int):
             # 进程可能刚好写完终态后退出：复读一次，避免把刚完成的任务误报为 exited
             refreshed = _find_task_by_id(tid)
             if refreshed:
@@ -445,10 +460,10 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
             payload["model_tier"] = str(meta["model_tier"])
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
 
-    cmd = [str(CLI_BIN), "status"]
+    cmd = [*_cli_command(), "status"]
     if show_all:
         cmd.append("--all")
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=_subprocess_env())
+    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", env=_subprocess_env(), check=False)
     text = (proc.stdout or proc.stderr or "").strip()
     return {
         "isError": proc.returncode != 0,
@@ -531,7 +546,7 @@ def _emit_json(payload: dict) -> None:
 def _dispatch_worker(req: dict) -> None:
     try:
         resp = handle_request(req)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - isolate each JSON-RPC request
         req_id = req.get("id")
         if req_id is None:
             return
@@ -541,6 +556,7 @@ def _dispatch_worker(req: dict) -> None:
 
 
 def main() -> int:
+    configure_stdio()
     # 轻量并发处理 tools/call，确保长时 dispatch/followup 等待期间同一 stdio 连接上的 status/ping 立即响应
     with concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="mcp-worker") as pool:
         for raw in sys.stdin:

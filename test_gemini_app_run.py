@@ -5,7 +5,6 @@ gemini-app-run 后台派发与父目录匹配单元测试。
 """
 
 import base64
-import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -19,6 +18,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+if sys.platform == "darwin":
+    import fcntl
 
 WORK_DIR = Path(__file__).resolve().parent
 CLI_BIN = WORK_DIR / "gemini-app-run"
@@ -570,6 +572,7 @@ sys.exit(2)
 '''
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS Gemini.app and Swift AX helper tests")
 class TestGeminiAppRunBackground(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="gapp-bg-test-")

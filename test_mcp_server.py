@@ -79,7 +79,7 @@ class McpServerTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="test-geminidock-mcp-"))
         self.state_dir = self.tmp / "state"
         (self.state_dir / "tasks").mkdir(parents=True)
-        self.mock_bin = self.tmp / "mock-gemini-app-run"
+        self.mock_bin = self.tmp / "mock-gemini-app-run.py"
         self.mock_bin.write_text(f"#!{sys.executable}\n{MOCK_CLI_BODY}", encoding="utf-8")
         self.mock_bin.chmod(0o755)
 
@@ -210,7 +210,7 @@ class McpServerTests(unittest.TestCase):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
             env=env,
         )
         try:

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geminidock"
+version = "1.5.0.dev0"
+description = "GeminiDock CLI and stdio MCP bridge for Google Antigravity CLI"
+requires-python = ">=3.9"
+license = "MIT"
+readme = "README.md"
+dependencies = []
+
+[project.scripts]
+geminidock = "agy_runner:main"
+gemini-app-run = "agy_runner:main"
+geminidock-mcp = "mcp_server:main"
+
+[tool.setuptools]
+py-modules = ["agy_runner", "dock_runtime", "mcp_server"]

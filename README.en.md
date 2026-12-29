@@ -10,9 +10,7 @@
 
 # GeminiDock
 
-**Turn the native macOS Gemini.app (Task Mode) into a zero-popup background CLI and stdio MCP subagent.**
-
-*Zero proxy · Zero popups · Native Swift `AXUIElement` · Concurrent non-blocking MCP · Optional Colab GPU extension*
+**Run Gemini tasks from the CLI or an MCP client on Windows, Linux, and macOS.**
 
 <p>
   <a href="./README.md">简体中文</a> ·
@@ -26,13 +24,13 @@
 
 <p>
   <a href="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml">
-    <img src="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml/badge.svg" alt="macOS CI" />
+    <img src="https://github.com/hejingzhouai/geminidock/actions/workflows/ci.yml/badge.svg" alt="GeminiDock CI" />
   </a>
   <a href="./CHANGELOG.md">
     <img src="https://img.shields.io/badge/Version-v1.4.0-1a1a17?style=flat-square" alt="Version v1.4.0" />
   </a>
   <a href="./docs/setup.md">
-    <img src="https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20Silicon-4e4d49?style=flat-square" alt="macOS 15+ Apple Silicon" />
+    <img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-4e4d49?style=flat-square" alt="Windows, Linux and macOS" />
   </a>
   <a href="./docs/setup.md">
     <img src="https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20Zero%20Deps-4e4d49?style=flat-square" alt="Python 3.9+ Zero Deps" />
@@ -49,14 +47,26 @@
 
 ---
 
-**GeminiDock** is an MIT-licensed local subagent bridge for **Antigravity**, **Codex (CLI & ChatGPT Desktop)**, **Claude Code**, **Cursor**, and **OpenClaw**. It never intercepts traffic, extracts cookies/tokens, or proxies third-party APIs — it strictly uses macOS Accessibility APIs (`AXUIElement`) with a pre-warmed **reusable conversation pool** to delegate coding, unit tests, documentation, and repo research to your locally signed-in `/Applications/Gemini.app` and collect `<project>/.gemini-task/<id>/result.md` without stealing focus or touching your clipboard.
+**GeminiDock** lets an MCP host such as Codex delegate a task to a local agent, check progress, and continue a conversation. Both backends save the answer in `<project>/.gemini-task/<task_id>/result.md`.
 
-> [!IMPORTANT]
-> **Platform Requirements**: Because Google's official `/Applications/Gemini.app` is `arm64`-only on macOS 15+, the core bridge **requires Apple Silicon (M1–M4+) and macOS 15 (Sequoia)+**. Intel Macs and Windows are not supported for `Gemini.app` dispatch (Windows users can look at Gemini Web workflows like [GemLatch](https://github.com/DicSeek/gemlatch)). The optional [Colab GPU extension](./docs/colab-mcp.md) does not require `Gemini.app` and works on Intel Macs and Linux as well.
+### Windows and Linux
+
+Install Python 3.9+ and [Google Antigravity CLI](https://antigravity.google/download/). Sign in once with `agy`. From this source directory, run the commands for your system.
+
+| Platform | Install | Check |
+| --- | --- | --- |
+| Windows PowerShell | `py -3 -m pip install .` | `geminidock check` |
+| Linux | `bash install.sh --add-path` | `~/.local/bin/geminidock check` |
+
+The Python wheel provides `geminidock`, `gemini-app-run`, and `geminidock-mcp`. Run `geminidock models` to see your account's model IDs. Use `--model Neon` for `gemini-4-neon-medium`, or specify an exact model ID. The CLI uses [agy headless mode](https://antigravity.google/docs/cli/headless/) and the tool permissions of your local account. It needs no Mac, desktop automation or pre-warmed slots. See [installation, MCP setup, permissions and examples](./docs/portable.md).
+
+### macOS
+
+The macOS shell installer retains the native Gemini.app backend on Apple Silicon and macOS 15+. It uses Accessibility and pre-warmed conversations for background tasks. Its window controls and pool commands are specific to that backend.
 
 ---
 
-## Why GeminiDock
+## Native macOS features
 
 - **Zero-Popup Background Pool & Model Switching** — Native Swift helper (`ax_helper.swift`) dispatches into pre-warmed conversations without `AXRaise`, `activate`, or `ConnectedFolderNSMenu` popups; supports `--model` / `GEMINI_APP_DEFAULT_MODEL` / MCP `model` via `AXMenuBar` ("Next Model") silently in the background.
 - **Concurrent Non-Blocking stdio MCP** — Zero-dependency `mcp_server.py` supports `background=true`, `wait_seconds` (hands off as `running` before 3-minute client RPC timeouts without killing the task), `timeout_min`, and `status(task_id=...)`; worker-threaded dispatch keeps `status` and `ping` responsive on the same stdio connection.
@@ -67,12 +77,10 @@
 
 ---
 
-## Quick Start
+## Quick start on macOS
 
 ```bash
-# 1. Clone and install (Apple Silicon + macOS 15+, builds Swift AX helper locally)
-git clone https://github.com/hejingzhouai/geminidock.git
-cd geminidock
+# 1. Install from this source directory (Apple Silicon + macOS 15+)
 bash install.sh --add-path
 
 # 2. Wire up Antigravity / Codex / Claude Code / Cursor idempotently (.bak backups created)
@@ -108,11 +116,12 @@ Installs isolated `uv` Python 3.13 runtimes for official [google-colab-cli](http
 ```text
 geminidock/
 ├── gemini-app-run          # Main CLI scheduler (fair lock, pool, anti-cross-talk, draft safety)
+├── agy_runner.py           # Portable Antigravity CLI backend
 ├── ax_helper.swift         # Native Swift AXUIElement helper (zero-popup dispatch & model switch)
 ├── mcp_server.py           # Concurrent non-blocking stdio MCP server (zero dependencies)
 ├── colab_mcp_bridge.py     # Dual-mode Colab MCP bridge (headless google-colab-cli + browser colab-mcp)
 ├── run_status.py           # Task status aggregation & terminal renderer
-├── install.sh              # Local build & install script (Apple Silicon / macOS 15+ check)
+├── install.sh              # Linux installer and native macOS build script
 ├── setup-colab.sh          # Optional Google Colab GPU extension installer
 ├── setup-mcp.sh            # Optional desktop-commander loopback gateway installer
 ├── uninstall.sh            # Clean uninstaller (--dry-run / --all)
@@ -120,16 +129,20 @@ geminidock/
 ├── skills/                 # gemini-app & colab-gpu Agent Skills
 ├── docs/                   # Setup, host agents, Colab GPU, network gateway & CLI/MCP reference
 ├── examples/               # Brief template & host MCP config examples
-└── test_*.py               # 104 zero-dependency unit tests (stock Python 3.9+ verified)
+└── test_*.py               # CLI, MCP and portable backend tests (stock Python 3.9+ verified)
 ```
 
 ---
 
 ## Local Development & Verification
 
+On Windows and Linux, run `python -m unittest -v test_portable test_mcp_server`. These offline tests use simulated agy responses. Build the portable wheel with `python -m pip wheel --no-deps . -w dist`.
+
+For the native macOS backend, run the following commands.
+
 ```bash
 swiftc -O -framework Cocoa -framework ApplicationServices ax_helper.swift -o gemini-ax-helper
-/usr/bin/python3 -m unittest test_colab_mcp_bridge.py test_mcp_server.py test_gemini_app_run.py
+/usr/bin/python3 -m unittest test_colab_mcp_bridge.py test_mcp_server.py test_gemini_app_run.py test_portable.py
 bash install.sh --dry-run && bash setup-colab.sh --dry-run
 bash scripts/doctor.sh
 ```

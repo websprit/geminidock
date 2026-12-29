@@ -9,6 +9,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+build/
+dist/
+*.egg-info/
+.venv/
 
 # Runtime / Handoff artifacts
 .gemini-task/

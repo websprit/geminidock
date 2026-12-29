@@ -12,6 +12,47 @@ warn() { WARN=$((WARN+1)); printf "  [WARN] %s\n" "$1"; }
 fail() { FAIL=$((FAIL+1)); printf "  [FAIL] %s\n" "$1"; }
 info() { printf "  [INFO] %s\n" "$1"; }
 
+check_mcp() {
+  if [[ -f "$INSTALL_DIR/mcp_server.py" ]]; then
+    set +e
+    MCP_TEST="$(python3 - "$INSTALL_DIR/mcp_server.py" <<'PY' 2>&1
+import json, subprocess, sys
+reqs = [
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"doctor","version":"1.0"}}},
+    {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},
+]
+p = subprocess.run([sys.executable, sys.argv[1]], input="\n".join(json.dumps(r) for r in reqs)+"\n", text=True, capture_output=True, timeout=10)
+if p.returncode != 0:
+    print(p.stderr.strip()); sys.exit(1)
+resps = [json.loads(l) for l in p.stdout.strip().splitlines()]
+tools = [t["name"] for t in resps[1]["result"]["tools"]]
+print(",".join(tools))
+PY
+  )"
+    MCP_RC=$?
+    set -e
+    if [[ "${MCP_RC}" -eq 0 ]]; then
+      ok "mcp_server.py stdio 握手通过，暴露工具: ${MCP_TEST}"
+    else
+      fail "mcp_server.py 握手失败: ${MCP_TEST}"
+    fi
+  else
+    fail "缺少 $INSTALL_DIR/mcp_server.py"
+  fi
+}
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+  echo "GeminiDock Linux · Antigravity CLI"
+  if [[ -x "$INSTALL_DIR/gemini-app-run" ]] && "$INSTALL_DIR/gemini-app-run" check; then
+    ok "Python 和 agy 可用"
+  else
+    fail "请检查安装目录和 agy 版本，参阅 docs/portable.md"
+  fi
+  check_mcp
+  echo "PASS=$PASS WARN=$WARN FAIL=$FAIL"
+  exit "$FAIL"
+fi
+
 echo "================================================================"
 echo "  GeminiDock 环境检查 (doctor)"
 echo "================================================================"
@@ -190,30 +231,7 @@ else
   warn "Codex MCP 未配置（运行 bash scripts/setup-agent.sh --agent codex）"
 fi
 
-if [[ -f "$INSTALL_DIR/mcp_server.py" ]]; then
-  set +e
-  MCP_TEST="$(python3 - "$INSTALL_DIR/mcp_server.py" <<'PY' 2>&1
-import json, subprocess, sys
-reqs = [
-    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"doctor","version":"1.0"}}},
-    {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},
-]
-p = subprocess.run([sys.executable, sys.argv[1]], input="\n".join(json.dumps(r) for r in reqs)+"\n", text=True, capture_output=True, timeout=10)
-if p.returncode != 0:
-    print(p.stderr.strip()); sys.exit(1)
-resps = [json.loads(l) for l in p.stdout.strip().splitlines()]
-tools = [t["name"] for t in resps[1]["result"]["tools"]]
-print(",".join(tools))
-PY
-)"
-  MCP_RC=$?
-  set -e
-  if [[ "${MCP_RC}" -eq 0 ]]; then
-    ok "mcp_server.py stdio 握手通过，暴露工具: ${MCP_TEST}"
-  else
-    fail "mcp_server.py 握手失败: ${MCP_TEST}"
-  fi
-fi
+check_mcp
 
 echo ""
 echo "7. 可选联网网关 (desktop-commander)"

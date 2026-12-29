@@ -266,6 +266,7 @@ class _BridgeClient:
                 pass
 
 
+@unittest.skipIf(os.name == "nt", "The optional Colab extension uses POSIX executables and Bash")
 class TestColabMCPBridge(unittest.TestCase):
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory(prefix="colab-bridge-test-")

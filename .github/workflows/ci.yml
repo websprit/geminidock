@@ -1,11 +1,46 @@
-name: macOS CI
+name: GeminiDock CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "codex/**"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  verify-portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.9", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run offline CLI and MCP tests
+        run: python -m unittest -v test_portable test_mcp_server
+      - name: Install the wheel and test both entry points
+        run: |
+          python -m pip install --no-deps .
+          python -m unittest -v test_portable
+        env:
+          GEMINIDOCK_TEST_INSTALLED: "1"
+      - name: Verify Linux shell installer in a temporary home
+        if: runner.os == 'Linux'
+        run: |
+          export HOME="$(mktemp -d)"
+          bash install.sh --skip-check
+          "$HOME/.local/bin/geminidock" status --json
+          bash scripts/setup-agent.sh --agent codex
+          test -f "$HOME/.codex/skills/gemini-app/SKILL.md"
+          test ! -e "$HOME/.codex/AGENTS.md"
+          bash uninstall.sh --all
+          test ! -L "$HOME/.local/bin/gemini-app-run"
+
   verify-macos:
     runs-on: macos-latest
     steps:
@@ -67,4 +102,4 @@ jobs:
       - name: Run unit test suite
         run: |
           /usr/bin/python3 -m unittest test_colab_mcp_bridge.py
-          python3 -m unittest test_gemini_app_run.py test_mcp_server.py
+          python3 -m unittest test_gemini_app_run.py test_mcp_server.py test_portable.py
